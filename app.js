@@ -1,4 +1,4 @@
-const $=id=>document.getElementById(id), key='calc-finals-balanced-v3'
+const $=id=>document.getElementById(id), key='calc-finals-25-v4'
 function readProgress(name){
  try{return JSON.parse(localStorage.getItem(name)||'{}')||{}}catch{return {}}
 }
@@ -10,7 +10,7 @@ function migrate(){
   old=readProgress('calc-finals-376-v1')
   previous[15]=previous[15].filter(q=>!q.solution&&!q.id.startsWith('g'))
  }
- const answers={},marks={},scores=[],out={version:3,last:old.last||0,scores}
+ const answers={},marks={},scores=[],out={version:3,last:old.last??finals.length,scores}
  for(const [i,row] of previous.entries()){
   const o=old[i]
   if(!o)continue
@@ -35,6 +35,7 @@ function migrate(){
  return out
 }
 let db=readProgress(key)
+if(!db.version)db=readProgress('calc-finals-balanced-v3')
 if(db.version!==3)db=migrate()
 $('prior').hidden=!db.scores?.length
 $('records').textContent=(db.scores||[]).join('  •  ')
@@ -48,7 +49,7 @@ for(const [index,row] of finals.entries()){
  if(!db.classOrder && current)attempt.j=row.indexOf(current)
 }
 db.classOrder=true
-const solo=finals.length
+let solo=finals.length
 // Each line has two hand-checked options for one slot. Prefer an unanswered one.
 const pairs=`bc16-88 ab16-76
 ab17-3 ab08-11
@@ -82,7 +83,7 @@ function soloQuestions(){
  return db.soloIds.map(id=>byId.get(id))
 }
 // Keep the user's first form exactly as assembled. Later forms use the remaining IDs.
-const handCount=25
+let handCount=25
 const techniques=new Set('bc16-23 bc18-16 bc14-14 bc16-12 bc20-25 bc17-22 bc17-12 bc12-24 bc18-11 bc15-6 bc14-22 bc13-92 bc13-16 bc12-20 bc15-86 73bc-45 88bc-16 69bc-42 93bc-29 88bc-17 73bc-43 98bc-15 85bc-12 85bc-21 97bc-86 97ab-25 85bc-3 gn-16 93ab-43 88ab-26 85ab-17 98bc-4'.split(' '))
 function makeHandSeries(){
  const first=soloQuestions()
@@ -138,6 +139,49 @@ function initHand(){
   return id==='98ab-24'?{...q,unit:4}:q
  }))
 }
+// Reuse the original 24-question assignments, including each browser's saved choices.
+initHand()
+const oldSplit=solo
+function expand(rows){
+ const tail=rows.slice(-2).flat()
+ const full=rows.slice(0,-2).map(row=>[...row,tail.shift()].sort((a,b)=>Number(a.calc)-Number(b.calc)))
+ return [...full,tail]
+}
+const mixed25=expand(finals.slice(0,oldSplit)), hand25=expand(finals.slice(oldSplit))
+solo=mixed25.length
+handCount=hand25.length-1
+if(!db.size25){
+ const prior=db
+ const relocate=i=>i>=oldSplit?solo+Math.min(i-oldSplit,handCount):Math.min(i,solo-1)
+ db={version:3,size25:true,classOrder:true,soloIds:prior.soloIds,handForms:prior.handForms,
+     scores:prior.scores||[],last:relocate(prior.last??oldSplit),lastMixed:relocate(prior.lastMixed??0),lastHand:relocate(prior.lastHand??oldSplit)}
+ function transfer(start,end,offset,forms,label){
+  const answers={},marks={},focus=new Set()
+  for(let i=start;i<end;i++){
+   const o=prior[i],row=finals[i]
+   if(!o)continue
+   Object.assign(answers,o.a);Object.assign(marks,o.m)
+   if(o.done)db.scores.push(label+' '+(row.length===24?i-start+1:'bonus')+' · '+row.filter(q=>q.answer===o.a[q.id]).length+'/'+row.length)
+   else if(row[o.j])focus.add(row[o.j].id)
+  }
+  forms.forEach((row,i)=>{
+   const a={},m={}
+   for(const q of row){
+    if(answers[q.id])a[q.id]=answers[q.id]
+    if(marks[q.id])m[q.id]=true
+   }
+   let j=row.findIndex(q=>focus.has(q.id))
+   if(j<0&&!Object.keys(a).length&&!Object.keys(m).length)return
+   if(j<0)j=Math.max(0,row.findIndex(q=>!a[q.id]))
+   db[offset+i]={a,m,j,moved:true,done:false}
+  })
+ }
+ transfer(0,oldSplit,0,mixed25,'Mixed')
+ transfer(oldSplit,finals.length,solo,hand25,'No calculator')
+ $('prior').hidden=!db.scores.length
+ $('records').textContent=db.scores.join('  •  ')
+}
+finals.splice(0,finals.length,...mixed25,...hand25)
 function linkedTest(){
  const m=location.hash.match(/^#no-calc(?:-(\d+))?$/)
  if(!m)return null
@@ -150,13 +194,13 @@ const total=(a,o)=>a.filter(q=>o.a[q.id]===q.answer).length
 function load(i){
  t=db.last=Number(i)
  const hand=t>=solo
- if(hand){initHand();db.lastHand=t}else db.lastMixed=t
+ if(hand){db.lastHand=t}else db.lastMixed=t
  const hash=hand?'#no-calc-'+(t-solo+1):''
  if(location.hash!==hash)history.replaceState(null,'',location.pathname+location.search+hash)
  $('soloStart').textContent=hand?'Mixed finals':'No-calculator finals'
  $('soloInfo').hidden=!hand
  $('headline').textContent=hand?'No-calculator finals':'Practice finals'
- $('summary').textContent=hand?'Units 1–6.12 · 25 finals + 20 bonus MCQs':'Units 1–6.12 · 33 mixed finals + bonus set · 803 MCQs'
+ $('summary').textContent=hand?'Units 1–6.12 · 24 finals of 25 questions + 20 bonus MCQs':'Units 1–6.12 · 32 mixed finals of 25 questions + 3 bonus MCQs'
  list=finals[t];s=db[t]??={a:{},m:{},j:0};draw()
 }
 function go(i){s.j=i;draw();if(scrollY>100)scrollTo(0,0)}
@@ -165,7 +209,7 @@ function draw(){
  $('tests').innerHTML=finals.map((arr,i)=>{
  if((t>=solo)!==(i>=solo))return ''
  let o=db[i],status=o?.done?total(arr,o)+'/'+arr.length+' correct':o&&count(o)?count(o)+' answered':arr.length+' MCQs'
- return '<option value="'+i+'">'+(arr.length<24?'Bonus set':i>=solo?'No calculator '+(i-solo+1):'Practice final '+(i+1))+' · '+status+'</option>'}).join('')
+ return '<option value="'+i+'">'+(arr.length<25?'Bonus set':i>=solo?'No calculator '+(i-solo+1):'Practice final '+(i+1))+' · '+status+'</option>'}).join('')
  $('tests').value=t
  const j=s.j,q=list[j],n=list.length,done=s.done,a=s.a[q.id],ok=a===q.answer
  $('num').textContent='Question '+(j+1)+' of '+n
@@ -187,7 +231,7 @@ function draw(){
  $('solution').hidden=!(done && q.solution)
  if(done && q.solution) $('worked').src=window.solutionsImages[q.id]
  $('history').hidden=!s.moved||done
- $('history').textContent='Questions were rebalanced. Your answers and marks moved with them. Finish any blanks before you submit.'
+ $('history').textContent='Finals now have 25 questions. Your answers and marks moved with them. Finish any blanks before you submit.'
  $('prev').disabled=!j;$('prev').onclick=()=>go(j-1)
  let skip=list.findIndex(x=>!s.a[x.id])
  $('next').textContent=j<n-1?'Next →':done?'Review from start':skip>=0?'First blank':'Submit'
