@@ -221,6 +221,7 @@ function showClock(){
  $('duration').hidden=!c.down||locked||!!s.done
  $('minutes').value=c.min
  $('toggleTime').textContent=active?'Pause':locked?'Resume':'Start'
+ $('resetTest').hidden=!!s.done
  $('resetTime').hidden=!!s.done
  $('resetTime').disabled=!locked
  tick()
@@ -237,6 +238,14 @@ $('toggleTime').onclick=()=>{
 $('resetTime').onclick=()=>{
  if(!confirm('Reset only the timer? Your answers will stay saved.'))return
  s.clock.ms=0;delete s.clock.start;showClock();saveProgress()
+}
+$('resetTest').onclick=()=>{
+ const name=list.length<25?'the bonus set':t>=solo?'no-calculator final '+(t-solo+1):'mixed final '+(t+1)
+ if(!confirm('Reset '+name+'? This clears answers, marks and time for this test only.'))return
+ const {down,min}=s.clock
+ db[t]={a:{},m:{},j:0,clock:{ms:0,down,min}}
+ load(t)
+ if(scrollY>100)scrollTo(0,0)
 }
 function load(i){
  if(s&&Number(i)!==t)pauseClock(s.clock)
