@@ -191,7 +191,55 @@ function linkedTest(){
 let t=linkedTest()??db.last??solo,s,list
 const count=o=>Object.keys(o.a).length
 const total=(a,o)=>a.filter(q=>o.a[q.id]===q.answer).length
+function saveProgress(){
+ try{localStorage.setItem(key,JSON.stringify(db))}catch{$('save').textContent='Progress in this tab only'}
+}
+function elapsed(c){return c.ms+(c.start==null?0:Math.max(0,Date.now()-c.start))}
+function pauseClock(c){
+ if(c?.start!=null){c.ms=elapsed(c);delete c.start}
+}
+function formatTime(seconds){
+ const pad=x=>String(x).padStart(2,'0')
+ return (seconds>=3600?Math.floor(seconds/3600)+':':'')+pad(Math.floor(seconds/60)%60)+':'+pad(seconds%60)
+}
+function tick(){
+ const c=s.clock,ms=elapsed(c),left=c.min*60000-ms,over=c.down&&left<=0
+ const next=s.done||!c.down?formatTime(Math.floor(ms/1000)):over?'00:00':formatTime(Math.ceil(left/1000))
+ if($('time').textContent!==next)$('time').textContent=next
+ $('clock').className=over?'over':''
+ const note=s.done?'Time spent':over?'Time’s up! You can still finish and submit.':c.start!=null?'Running':c.ms?'Paused':c.down?'No automatic submission':'Start when ready'
+ if($('clockNote').textContent!==note)$('clockNote').textContent=note
+ $('toggleTime').hidden=s.done||over
+}
+function showClock(){
+ const c=s.clock??={ms:0,min:50,down:false}
+ const active=c.start!=null,locked=active||c.ms>0
+ $('clock').hidden=!!s.done&&!locked
+ $('mode').hidden=!!s.done
+ $('mode').disabled=locked
+ $('mode').value=c.down?'down':'up'
+ $('duration').hidden=!c.down||locked||!!s.done
+ $('minutes').value=c.min
+ $('toggleTime').textContent=active?'Pause':locked?'Resume':'Start'
+ $('resetTime').hidden=!!s.done
+ $('resetTime').disabled=!locked
+ tick()
+}
+$('mode').onchange=()=>{s.clock.down=$('mode').value==='down';showClock();saveProgress()}
+$('minutes').oninput=()=>{if($('minutes').checkValidity()&&$('minutes').value){s.clock.min=Number($('minutes').value);tick();saveProgress()}}
+$('minutes').onchange=()=>{$('minutes').value=s.clock.min}
+$('toggleTime').onclick=()=>{
+ const c=s.clock
+ if(c.start!=null)pauseClock(c)
+ else c.start=Date.now()
+ showClock();saveProgress()
+}
+$('resetTime').onclick=()=>{
+ if(!confirm('Reset only the timer? Your answers will stay saved.'))return
+ s.clock.ms=0;delete s.clock.start;showClock();saveProgress()
+}
 function load(i){
+ if(s&&Number(i)!==t)pauseClock(s.clock)
  t=db.last=Number(i)
  const hand=t>=solo
  if(hand){db.lastHand=t}else db.lastMixed=t
@@ -205,7 +253,7 @@ function load(i){
 }
 function go(i){s.j=i;draw();if(scrollY>100)scrollTo(0,0)}
 function draw(){
- try{localStorage.setItem(key,JSON.stringify(db))}catch{$('save').textContent='Progress in this tab only'}
+ showClock();saveProgress()
  $('tests').innerHTML=finals.map((arr,i)=>{
  if((t>=solo)!==(i>=solo))return ''
  let o=db[i],status=o?.done?total(arr,o)+'/'+arr.length+' correct':o&&count(o)?count(o)+' answered':arr.length+' MCQs'
@@ -260,7 +308,7 @@ function grade(){
  if(s.done){if(confirm('Clear this set’s score and answers for a new attempt?')){delete db[t];load(t);go(0)}return}
  let left=list.length-count(s)
  if(confirm((left?left+' unanswered. Blanks count as incorrect. ':'')+'Submit this set for grading?')){
- s.done=true;go(Math.max(0,list.findIndex(x=>s.a[x.id]!==x.answer)))
+ pauseClock(s.clock);s.done=true;go(Math.max(0,list.findIndex(x=>s.a[x.id]!==x.answer)))
  }
 }
 $('tests').onchange=e=>load(e.target.value)
@@ -270,3 +318,5 @@ $('solution').onclick=()=>{$('large').src=$('worked').src;$('zoom').showModal()}
 $('soloStart').onclick=()=>load(t>=solo?(db.lastMixed??0):(db.lastHand??solo))
 window.addEventListener('hashchange',()=>load(linkedTest()??db.lastMixed??0))
 load(t)
+
+setInterval(tick,250)
