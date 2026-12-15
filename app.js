@@ -1,4 +1,4 @@
-const $=id=>document.getElementById(id), key='calc-finals-25-v4'
+const $=id=>document.getElementById(id), key='calc-finals-mixed24-v5'
 function readProgress(name){
  try{return JSON.parse(localStorage.getItem(name)||'{}')||{}}catch{return {}}
 }
@@ -35,6 +35,7 @@ function migrate(){
  return out
 }
 let db=readProgress(key)
+if(!db.version)db=readProgress('calc-finals-25-v4')
 if(!db.version)db=readProgress('calc-finals-balanced-v3')
 if(db.version!==3)db=migrate()
 $('prior').hidden=!db.scores?.length
@@ -181,8 +182,61 @@ if(!db.size25){
  $('prior').hidden=!db.scores.length
  $('records').textContent=db.scores.join('  •  ')
 }
-finals.splice(0,finals.length,...mixed25,...hand25)
+const mixedCount=16
+function buildMixed(){
+ const bank=mixed25.flat().map(q=>['gb-17','ab16-86'].includes(q.id)?{...q,calc:true}:q)
+ const pools=[false,true].map(calc=>[1,2,3,4,5,6].map(u=>bank.filter(q=>q.unit===u&&q.calc===calc)))
+ // Spread the BC techniques across the full tests.
+ pools[0][5].sort((a,b)=>Number(techniques.has(b.id))-Number(techniques.has(a.id)))
+ const forms=Array.from({length:mixedCount},()=>[[],[]])
+ const targets=[4,4,4,3,4,5]
+ for(let u=0;u<6;u++)for(let round=0;round<targets[u];round++){
+  forms.forEach((sections,i)=>{
+   const limit=[1,1,i<13?1:0,i<13?2:3,i===0?2:3,i===0?4:3][u]
+   const c=Number(round<limit)
+   sections[c].push(pools[c][u].shift())
+  })
+ }
+ const rows=forms.map(([hand,calc])=>[...calc,...hand])
+ rows.push(pools[1].flat())
+ const extras=Array.from({length:16},()=>[])
+ pools[0].flat().forEach((q,i)=>extras[i%16].push(q))
+ return rows.concat(extras)
+}
+const mixed24=buildMixed()
+if(!db.mixed24){
+ const answers={},marks={}
+ for(const [i,row] of mixed25.entries()){
+  const old=db[i]
+  if(!old)continue
+  Object.assign(answers,old.a);Object.assign(marks,old.m)
+  if(old.done)db.scores.push((i===32?'Mixed bonus':'Mixed '+(i+1))+' · '+row.filter(q=>old.a[q.id]===q.answer).length+'/'+row.length)
+  delete db[i]
+ }
+ mixed24.forEach((row,i)=>{
+  const a={},m={}
+  for(const q of row){
+   if(answers[q.id])a[q.id]=answers[q.id]
+   if(marks[q.id])m[q.id]=true
+  }
+  if(Object.keys(a).length||Object.keys(m).length)db[i]={a,m,j:Math.max(0,row.findIndex(q=>!a[q.id])),moved:true}
+ })
+ db.mixed24=true
+ db.lastMixed=0
+ if(db.last<solo)db.last=0
+ $('prior').hidden=!db.scores.length
+ $('records').textContent=db.scores.join('  •  ')
+}
+finals.splice(0,finals.length,...mixed24,...hand25)
+function testName(i){
+ if(i>=solo)return i===solo+handCount?'Bonus set':'No calculator '+(i-solo+1)
+ if(i<mixedCount)return 'Mixed final '+(i+1)
+ return i===mixedCount?'Bonus · Calculator':'Bonus · No calculator '+(i-mixedCount)
+}
+
 function linkedTest(){
+ const mixed=location.hash.match(/^#mixed-(\d+)$/)
+ if(mixed&&+mixed[1]>0&&+mixed[1]<=solo)return +mixed[1]-1
  const m=location.hash.match(/^#no-calc(?:-(\d+))?$/)
  if(!m)return null
  const n=Number(m[1]||1)
@@ -240,7 +294,7 @@ $('resetTime').onclick=()=>{
  s.clock.ms=0;delete s.clock.start;showClock();saveProgress()
 }
 $('resetTest').onclick=()=>{
- const name=list.length<25?'the bonus set':t>=solo?'no-calculator final '+(t-solo+1):'mixed final '+(t+1)
+ const name=testName(t)
  if(!confirm('Reset '+name+'? This clears answers, marks and time for this test only.'))return
  const {down,min}=s.clock
  db[t]={a:{},m:{},j:0,clock:{ms:0,down,min}}
@@ -252,12 +306,13 @@ function load(i){
  t=db.last=Number(i)
  const hand=t>=solo
  if(hand){db.lastHand=t}else db.lastMixed=t
- const hash=hand?'#no-calc-'+(t-solo+1):''
+ const hash=hand?'#no-calc-'+(t-solo+1):'#mixed-'+(t+1)
  if(location.hash!==hash)history.replaceState(null,'',location.pathname+location.search+hash)
  $('soloStart').textContent=hand?'Mixed finals':'No-calculator finals'
  $('soloInfo').hidden=!hand
- $('headline').textContent=hand?'No-calculator finals':'Practice finals'
- $('summary').textContent=hand?'Units 1–6.12 · 24 finals of 25 questions + 20 bonus MCQs':'Units 1–6.12 · 32 mixed finals of 25 questions + 3 bonus MCQs'
+ $('headline').textContent=hand?'No-calculator finals':t<mixedCount?'Mixed finals':'Bonus practice'
+ $('summary').textContent=hand?'Units 1–6.12 · 24 finals of 25 questions + 20 bonus MCQs':'Units 1–6.12 · 16 finals of 24 questions · 11 calculator first, then 13 no calculator'
+ if(!hand&&t>=mixedCount)$('summary').textContent='Extra questions · '+testName(t)
  list=finals[t];s=db[t]??={a:{},m:{},j:0};draw()
 }
 function go(i){s.j=i;draw();if(scrollY>100)scrollTo(0,0)}
@@ -266,9 +321,11 @@ function draw(){
  $('tests').innerHTML=finals.map((arr,i)=>{
  if((t>=solo)!==(i>=solo))return ''
  let o=db[i],status=o?.done?total(arr,o)+'/'+arr.length+' correct':o&&count(o)?count(o)+' answered':arr.length+' MCQs'
- return '<option value="'+i+'">'+(arr.length<25?'Bonus set':i>=solo?'No calculator '+(i-solo+1):'Practice final '+(i+1))+' · '+status+'</option>'}).join('')
+ return '<option value="'+i+'">'+testName(i)+' · '+status+'</option>'}).join('')
  $('tests').value=t
  const j=s.j,q=list[j],n=list.length,done=s.done,a=s.a[q.id],ok=a===q.answer
+ $('sectionNote').hidden=t>=mixedCount||done
+ $('sectionNote').textContent=j<11?'Calculator allowed · Questions 1–11':j===11?'Put your calculator away · Questions 12–24':'No calculator · Questions 12–24'
  $('num').textContent='Question '+(j+1)+' of '+n
  $('src').textContent=q.source+' · '+(q.scientific?'Scientific calculator':q.calc?'Calculator':'No calculator')
  $('mark').textContent=s.m[q.id]?'★ Marked':'☆ Mark'
@@ -288,7 +345,7 @@ function draw(){
  $('solution').hidden=!(done && q.solution)
  if(done && q.solution) $('worked').src=window.solutionsImages[q.id]
  $('history').hidden=!s.moved||done
- $('history').textContent='Finals now have 25 questions. Your answers and marks moved with them. Finish any blanks before you submit.'
+ $('history').textContent=t<solo?'Mixed sets changed. Your answers and marks moved with the questions. Timers restarted.':'Finals now have 25 questions. Your answers and marks moved with them. Finish any blanks before you submit.'
  $('prev').disabled=!j;$('prev').onclick=()=>go(j-1)
  let skip=list.findIndex(x=>!s.a[x.id])
  $('next').textContent=j<n-1?'Next →':done?'Review from start':skip>=0?'First blank':'Submit'
@@ -297,10 +354,10 @@ function draw(){
  $('score').textContent=done?pts+' / '+n+' · '+Math.round(100*pts/n)+'%':count(s)+' of '+n+' answered'
  $('bar').max=n;$('bar').value=done?pts:count(s)
  $('jump').innerHTML=''
- for(let c of [false,true]){
+ for(let c of [true,false]){
  if(!list.some(x=>x.calc===c))continue
  let nav=document.createElement('nav'),title=document.createElement('small')
- title.textContent=c?'Calculator':'No calculator';$('jump').append(title,nav)
+ title.textContent=t<mixedCount?(c?'Calculator · 1–11':'No calculator · 12–24'):c?'Calculator':'No calculator';$('jump').append(title,nav)
  list.forEach((x,i)=>{
  if(x.calc!==c)return
  const b=document.createElement('button');b.textContent=i+1
