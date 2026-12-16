@@ -270,13 +270,45 @@ if(!db.mixed18){
 }
 const calcCount=i=>mixed24[i].filter(q=>q.calc).length
 finals.splice(0,finals.length,...mixed24,...hand25)
+const targetStart=finals.length
+const targetTitle='Targeted AB Finals FINALS'
+const targetPapers=[]
+// Keep each year together. Leave the original bank and scores untouched.
+for(const year of ['17','16','15','13','12','08']){
+ const name='20'+year+' AB'+(year==='15'?' International':year==='08'?' Practice':'')
+ const slug='targeted-ab-20'+year
+ const num=q=>Number(q.id.split('-')[1])
+ const rows=[...byId.values()].filter(q=>q.id.startsWith('ab'+year+'-')).sort((a,b)=>num(a)-num(b))
+ const calcIds=new Set(rows.filter(q=>q.calc||q.id==='ab16-86').map(q=>q.id))
+ for(const q of rows){
+  if(calcIds.size>=10)break
+  if(num(q)>=76)calcIds.add(q.id)
+ }
+ const calculator=rows.filter(q=>calcIds.has(q.id)).map(q=>({...q,calc:true}))
+ const hand=rows.filter(q=>!calcIds.has(q.id))
+ const take=24-calculator.length
+ // Include a Unit 2 question on the 2016 final while preserving section order.
+ const main=hand.slice(0,take)
+ if(year==='16')main[take-1]=hand.find(q=>q.id==='ab16-25')
+ const bonus=hand.filter(q=>!main.includes(q))
+ targetPapers.push({name,slug,calculator,manual:main})
+ finals.push([...calculator,...main])
+ if(hand.length>take){
+  targetPapers.push({name:name+' bonus',slug:slug+'-bonus',calculator:[],manual:bonus})
+  finals.push(bonus)
+ }
+}
+const series=i=>i>=targetStart?'target':i>=solo?'hand':'mixed'
 function testName(i){
+ if(i>=targetStart)return targetPapers[i-targetStart].name
  if(i>=solo)return i===solo+handCount?'Bonus set':'No calculator '+(i-solo+1)
  if(i<mixedCount)return 'Mixed final '+(i+1)
  return 'Bonus · No calculator '+(i-mixedCount+1)
 }
 
 function linkedTest(){
+ const index=targetPapers.findIndex(p=>location.hash==='#'+p.slug)
+ if(index>=0)return targetStart+index
  const mixed=location.hash.match(/^#mixed-(\d+)$/)
  if(mixed&&+mixed[1]>0&&+mixed[1]<=solo)return +mixed[1]-1
  const m=location.hash.match(/^#no-calc(?:-(\d+))?$/)
@@ -346,29 +378,34 @@ $('resetTest').onclick=()=>{
 function load(i){
  if(s&&Number(i)!==t)pauseClock(s.clock)
  t=db.last=Number(i)
- const hand=t>=solo
- if(hand){db.lastHand=t}else db.lastMixed=t
- const hash=hand?'#no-calc-'+(t-solo+1):'#mixed-'+(t+1)
+ const targeted=t>=targetStart,hand=series(t)==='hand'
+ if(targeted)db.lastTarget=t;else if(hand){db.lastHand=t}else db.lastMixed=t
+ const hash=targeted?'#'+targetPapers[t-targetStart].slug:hand?'#no-calc-'+(t-solo+1):'#mixed-'+(t+1)
  if(location.hash!==hash)history.replaceState(null,'',location.pathname+location.search+hash)
+ $('targetStart').textContent=targeted?'Mixed finals':targetTitle
  $('soloStart').textContent=hand?'Mixed finals':'No-calculator finals'
  $('soloInfo').hidden=!hand
  $('headline').textContent=hand?'No-calculator finals':t<mixedCount?'Mixed finals':'Bonus practice'
  $('summary').textContent=hand?'Units 1–6.12 · 24 finals of 25 questions + 20 bonus MCQs':t<mixedCount?'Units 1–6.12 · 18 finals of 24 questions · '+calcCount(t)+' calculator first, then '+(24-calcCount(t))+' no calculator':''
- if(!hand&&t>=mixedCount)$('summary').textContent='Extra questions · '+testName(t)
+ if(targeted){
+  $('headline').textContent=targetTitle
+  const {calculator,manual}=targetPapers[t-targetStart]
+  $('summary').textContent=testName(t)+' · Units 1–6.12 · '+(calculator.length?calculator.length+' calculator, then ':'')+manual.length+' no calculator · '+(calculator.length+manual.length)+' MCQs'
+ }else if(!hand&&t>=mixedCount)$('summary').textContent='Extra questions · '+testName(t)
  list=finals[t];s=db[t]??={a:{},m:{},j:0};draw()
 }
 function go(i){s.j=i;draw();if(scrollY>100)scrollTo(0,0)}
 function draw(){
  showClock();saveProgress()
  $('tests').innerHTML=finals.map((arr,i)=>{
- if((t>=solo)!==(i>=solo))return ''
+ if(series(t)!==series(i))return ''
  let o=db[i],status=o?.done?total(arr,o)+'/'+arr.length+' correct':o&&count(o)?count(o)+' answered':arr.length+' MCQs'
  return '<option value="'+i+'">'+testName(i)+(i<mixedCount?' · '+calcCount(i)+' calc':'')+' · '+status+'</option>'}).join('')
  $('tests').value=t
  const j=s.j,q=list[j],n=list.length,done=s.done,a=s.a[q.id],ok=a===q.answer
- const split=t<mixedCount?calcCount(t):0
- $('sectionNote').hidden=t>=mixedCount||done
- $('sectionNote').textContent=j<split?'Calculator allowed · Questions 1–'+split:(j===split?'Put your calculator away':'No calculator')+' · Questions '+(split+1)+'–24'
+ const split=t>=targetStart?targetPapers[t-targetStart].calculator.length:t<mixedCount?calcCount(t):0
+ $('sectionNote').hidden=!split||done
+ $('sectionNote').textContent=j<split?'Calculator allowed · Questions 1–'+split:(j===split?'Put your calculator away':'No calculator')+' · Questions '+(split+1)+'–'+n
  $('num').textContent='Question '+(j+1)+' of '+n
  $('src').textContent=q.source+' · '+(q.scientific?'Scientific calculator':q.calc?'Calculator':'No calculator')
  $('mark').textContent=s.m[q.id]?'★ Marked':'☆ Mark'
@@ -400,7 +437,7 @@ function draw(){
  for(let c of [true,false]){
  if(!list.some(x=>x.calc===c))continue
  let nav=document.createElement('nav'),title=document.createElement('small')
- title.textContent=t<mixedCount?(c?'Calculator · 1–'+split:'No calculator · '+(split+1)+'–24'):c?'Calculator':'No calculator';$('jump').append(title,nav)
+ title.textContent=split?(c?'Calculator · 1–'+split:'No calculator · '+(split+1)+'–'+n):c?'Calculator':'No calculator';$('jump').append(title,nav)
  list.forEach((x,i)=>{
  if(x.calc!==c)return
  const b=document.createElement('button');b.textContent=i+1
@@ -424,7 +461,8 @@ $('tests').onchange=e=>load(e.target.value)
 $('grade').onclick=grade
 $('scan').onclick=()=>{$('large').src=$('pic').src;$('zoom').showModal()}
 $('solution').onclick=()=>{$('large').src=$('worked').src;$('zoom').showModal()}
-$('soloStart').onclick=()=>load(t>=solo?(db.lastMixed??0):(db.lastHand??solo))
+$('targetStart').onclick=()=>load(t>=targetStart?(db.lastMixed??0):(db.lastTarget??targetStart))
+$('soloStart').onclick=()=>load(series(t)==='hand'?(db.lastMixed??0):(db.lastHand??solo))
 window.addEventListener('hashchange',()=>load(linkedTest()??db.lastMixed??0))
 load(t)
 
